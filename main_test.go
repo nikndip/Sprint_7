@@ -1,12 +1,14 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestCafeNegative(t *testing.T) {
@@ -46,5 +48,83 @@ func TestCafeWhenOk(t *testing.T) {
 		handler.ServeHTTP(response, req)
 
 		assert.Equal(t, http.StatusOK, response.Code)
+	}
+}
+func TestCafeCount(t *testing.T) {
+	handler := http.HandlerFunc(mainHandle)
+	city := "moscow"
+
+	requests := []struct {
+		count int
+		want  int
+	}{
+		{count: 0, want: 0},
+		{count: 1, want: 1},
+		{count: 2, want: 2},
+		{count: 100, want: min(len(cafeList[city]), 100)},
+	}
+
+	for _, test := range requests {
+		response := httptest.NewRecorder()
+		request := httptest.NewRequest(
+			http.MethodGet,
+			fmt.Sprintf("/cafe?city=%s&count=%d", city, test.count),
+			nil,
+		)
+
+		handler.ServeHTTP(response, request)
+
+		require.Equal(t, http.StatusOK, response.Code)
+
+		actualCount := 0
+		if response.Body.String() != "" {
+			cafes := strings.Split(response.Body.String(), ",")
+			actualCount = len(cafes)
+		}
+
+		assert.Equal(t, test.want, actualCount)
+	}
+}
+
+func TestCafeSearch(t *testing.T) {
+	handler := http.HandlerFunc(mainHandle)
+
+	requests := []struct {
+		search    string
+		wantCount int
+	}{
+		{search: "фасоль", wantCount: 0},
+		{search: "кофе", wantCount: 2},
+		{search: "вилка", wantCount: 1},
+	}
+
+	for _, test := range requests {
+		response := httptest.NewRecorder()
+		request := httptest.NewRequest(
+			http.MethodGet,
+			fmt.Sprintf("/cafe?city=moscow&search=%s", test.search),
+			nil,
+		)
+
+		handler.ServeHTTP(response, request)
+
+		require.Equal(t, http.StatusOK, response.Code)
+
+		cafes := []string{}
+		if response.Body.String() != "" {
+			cafes = strings.Split(response.Body.String(), ",")
+		}
+
+		assert.Len(t, cafes, test.wantCount)
+
+		for _, cafe := range cafes {
+			assert.True(
+				t,
+				strings.Contains(
+					strings.ToLower(cafe),
+					strings.ToLower(test.search),
+				),
+			)
+		}
 	}
 }
